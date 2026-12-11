@@ -1,10 +1,13 @@
+
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
 
 class PaymentCreate(BaseModel):
-    payment_mode: str
+    payment_mode: Literal["UPI", "Card", "Net Banking"]
+    outcome: Literal["success", "failed", "cancelled"]
 
 
 class PaymentResponse(BaseModel):

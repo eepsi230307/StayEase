@@ -9,3 +9,12 @@ __pycache__/
 htmlcov/
 .idea/
 .vscode/
+# React
+node_modules/
+dist/
+
+# Uploaded images
+backend/uploads/
+
+# Backup files
+*.zip

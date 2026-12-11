@@ -1,67 +1,317 @@
+/* =========================================================
+   STAYEASE — PREMIUM FOOTER
+========================================================= */
+
 .footer {
-  background-color: #111827;
-  color: white;
-  padding-top: 40px;
-  margin-top: 50px;
+  background:
+    linear-gradient(
+      135deg,
+      #07162a 0%,
+      #0a1c32 55%,
+      #0d2947 100%
+    );
+
+  color: #eee9dc;
+
+  border-top: 1px solid rgba(205, 174, 105, 0.25);
 }
+
+
+/* =========================================================
+   MAIN FOOTER
+========================================================= */
 
 .footer-container {
+  max-width: 1250px;
+
+  margin: 0 auto;
+
+  padding: 70px 7% 55px;
+
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 30px;
-  padding: 0 60px 40px;
+
+  grid-template-columns:
+    1.7fr
+    1fr
+    1fr
+    1.25fr;
+
+  gap: 60px;
 }
 
-.footer-section h2 {
-  color: #60a5fa;
-  margin-bottom: 15px;
+
+/* =========================================================
+   STAYEASE BRAND
+========================================================= */
+
+.footer-brand {
+  max-width: 360px;
+}
+
+
+/* Main logo text */
+
+.footer-brand-name {
+  display: inline-block;
+
+  margin-bottom: 8px;
+
+  color: #f2eee4;
+
+  text-decoration: none;
+
+  font-family:
+    Georgia,
+    "Times New Roman",
+    serif;
+
+  font-size: 38px;
+
+  font-weight: 600;
+
+  letter-spacing: -1.5px;
+
+  line-height: 1;
+}
+
+.footer-brand-name strong {
+  color: #d6b36a;
+
+  font-weight: 600;
+}
+
+
+/* Tagline */
+
+.footer-brand-line {
+  margin-bottom: 23px;
+
+  color: #d6b36a;
+
+  font-size: 9px;
+
+  font-weight: 700;
+
+  letter-spacing: 2.5px;
+}
+
+
+/* Description */
+
+.footer-description {
+  max-width: 330px;
+
+  margin: 0;
+
+  color: #aebbc9;
+
+  font-size: 14px;
+
+  line-height: 1.8;
+}
+
+
+/* =========================================================
+   FOOTER SECTIONS
+========================================================= */
+
+.footer-section {
+  display: flex;
+
+  flex-direction: column;
+
+  align-items: flex-start;
 }
 
 .footer-section h3 {
-  margin-bottom: 15px;
+  position: relative;
+
+  margin: 0 0 23px;
+
+  color: #f2eee4;
+
+  font-size: 15px;
+
+  font-weight: 700;
+
+  letter-spacing: 0.3px;
 }
 
-.footer-section p {
-  color: #d1d5db;
-  line-height: 1.7;
-  margin: 8px 0;
+
+/* Small gold line */
+
+.footer-section h3::after {
+  content: "";
+
+  display: block;
+
+  width: 28px;
+
+  height: 2px;
+
+  margin-top: 9px;
+
+  background: #d6b36a;
 }
+
+
+/* =========================================================
+   LINKS
+========================================================= */
 
 .footer-section a {
-  display: block;
-  color: #d1d5db;
+  margin-bottom: 13px;
+
+  color: #aebbc9;
+
   text-decoration: none;
-  margin: 10px 0;
-  transition: color 0.3s ease;
+
+  font-size: 14px;
+
+  transition:
+    color 0.25s ease,
+    transform 0.25s ease;
 }
 
 .footer-section a:hover {
-  color: #60a5fa;
+  color: #d6b36a;
+
+  transform: translateX(3px);
 }
 
+
+/* =========================================================
+   CONTACT
+========================================================= */
+
+.footer-section p {
+  display: flex;
+
+  align-items: center;
+
+  gap: 11px;
+
+  margin: 0 0 15px;
+
+  color: #aebbc9;
+
+  font-size: 14px;
+
+  line-height: 1.5;
+}
+
+.contact-icon {
+  width: 27px;
+  height: 27px;
+
+  display: inline-flex;
+
+  align-items: center;
+  justify-content: center;
+
+  flex-shrink: 0;
+
+  border: 1px solid rgba(214, 179, 106, 0.45);
+
+  border-radius: 50%;
+
+  color: #d6b36a;
+
+  font-size: 11px;
+}
+
+
+/* =========================================================
+   BOTTOM BAR
+========================================================= */
+
 .footer-bottom {
-  text-align: center;
-  border-top: 1px solid #374151;
-  padding: 20px;
+  max-width: 1250px;
+
+  margin: 0 auto;
+
+  padding: 20px 7%;
+
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: space-between;
+
+  gap: 20px;
 }
 
 .footer-bottom p {
   margin: 0;
-  color: #9ca3af;
+
+  color: #7f91a5;
+
+  font-size: 12px;
 }
 
-/* Responsive Design */
+.footer-bottom span {
+  color: #bfa365;
 
-@media (max-width: 768px) {
+  font-size: 12px;
+
+  font-weight: 600;
+}
+
+
+/* =========================================================
+   TABLET
+========================================================= */
+
+@media (max-width: 900px) {
+
   .footer-container {
-    grid-template-columns: 1fr 1fr;
-    padding: 0 25px 30px;
+    grid-template-columns:
+      1.5fr
+      1fr
+      1fr;
+
+    gap: 45px;
+  }
+
+  .footer-brand {
+    grid-column: 1 / -1;
+
+    max-width: 500px;
   }
 }
 
-@media (max-width: 480px) {
+
+/* =========================================================
+   MOBILE
+========================================================= */
+
+@media (max-width: 600px) {
+
   .footer-container {
     grid-template-columns: 1fr;
-    padding: 0 25px 30px;
+
+    padding: 55px 7% 40px;
+
+    gap: 35px;
+  }
+
+  .footer-brand {
+    grid-column: auto;
+
+    max-width: 100%;
+  }
+
+  .footer-brand-name {
+    font-size: 34px;
+  }
+
+  .footer-bottom {
+    flex-direction: column;
+
+    text-align: center;
+
+    padding: 18px 7%;
   }
 }

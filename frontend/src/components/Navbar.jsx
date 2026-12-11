@@ -1,3 +1,4 @@
+
 import { Link, useNavigate } from "react-router-dom";
 import "./Navbar.css";
 
@@ -14,22 +15,40 @@ function Navbar() {
 
   return (
     <nav className="navbar">
-      <Link to="/" className="logo">
-        StayEase
+      <Link to="/" className="navbar-brand">
+        <span className="brand-mark">✦</span>
+
+        <span className="brand-name">
+          <span className="brand-stay">Stay</span>
+          <span className="brand-ease">Ease</span>
+        </span>
       </Link>
 
       <div className="nav-links">
         <Link to="/">Home</Link>
         <Link to="/hotels">Hotels</Link>
-        <Link to="/profile">My Profile</Link>
-        <Link to="/my-bookings">My Bookings</Link>
+
+        {isLoggedIn && (
+          <>
+            <Link to="/profile">My Profile</Link>
+            <Link to="/my-bookings">My Bookings</Link>
+            <Link to="/my-payment-history">My Payments</Link>
+          </>
+        )}
+
         {userRole === "admin" && (
           <Link to="/admin">Admin Dashboard</Link>
         )}
+
         {!isLoggedIn ? (
           <>
-            <Link to="/login">Login</Link>
-            <Link to="/register">Sign Up</Link>
+            <Link to="/login" className="login-link">
+              Login
+            </Link>
+
+            <Link to="/register" className="signup-link">
+              Sign Up
+            </Link>
           </>
         ) : (
           <button className="logout-btn" onClick={handleLogout}>

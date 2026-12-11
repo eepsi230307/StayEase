@@ -1,6 +1,8 @@
-from sqlalchemy import Column, Integer, String, Text
-from app.database import Base
+from sqlalchemy import Column, Integer, String, Text, Float
 from sqlalchemy.orm import relationship
+
+from app.database import Base
+
 
 class Hotel(Base):
     __tablename__ = "hotels"
@@ -10,7 +12,25 @@ class Hotel(Base):
     location = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
 
+    extra_bed_price = Column(
+        Float,
+        nullable=False,
+        default=300
+    )
+
+    booking_type = Column(
+        String(20),
+        nullable=False,
+        default="overnight"
+    )
+
     rooms = relationship(
         "Room",
         back_populates="hotel",
+    )
+
+    images = relationship(
+        "HotelImage",
+        back_populates="hotel",
+        cascade="all, delete-orphan"
     )

@@ -1,4 +1,6 @@
+
 from datetime import datetime, timedelta, timezone
+
 from jose import JWTError, jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -9,39 +11,56 @@ from app.models.user import User
 from app.config import settings
 
 
+# =========================================
+# CREATE ACCESS TOKEN
+# =========================================
+
 def create_access_token(data: dict):
+
     to_encode = data.copy()
 
     expire = datetime.now(timezone.utc) + timedelta(
-    minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
+        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
 
     to_encode.update({"exp": expire})
 
     encoded_jwt = jwt.encode(
-                to_encode,
-                settings.SECRET_KEY,
-                algorithm=settings.ALGORITHM
+        to_encode,
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM
     )
 
-    return encoded_jwt 
+    return encoded_jwt
+
+
+# =========================================
+# VERIFY ACCESS TOKEN
+# =========================================
+
 def verify_access_token(token: str):
+
     try:
         payload = jwt.decode(
-        token,
-        settings.SECRET_KEY,
-        algorithms=[settings.ALGORITHM]
-    )
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM]
+        )
 
-        email = payload.get("sub")
+        user_id = payload.get("sub")
 
-        if email is None:
+        if user_id is None:
             return None
 
-        return email
+        return int(user_id)
 
-    except JWTError:
+    except (JWTError, ValueError, TypeError):
         return None
+
+
+# =========================================
+# AUTHENTICATION
+# =========================================
 
 security = HTTPBearer()
 
@@ -53,31 +72,70 @@ def get_current_user(
 
     token = credentials.credentials
 
-    email = verify_access_token(token)
+    user_id = verify_access_token(token)
 
-    if email is None:
+    if user_id is None:
         raise HTTPException(
             status_code=401,
             detail="Invalid or expired token"
         )
 
-    user = db.query(User).filter(User.email == email).first()
+    user = (
+        db.query(User)
+        .filter(User.id == user_id)
+        .first()
+    )
 
     if user is None:
         raise HTTPException(
-            status_code=404,
-            detail="User not found"
+            status_code=401,
+            detail="Invalid or expired token"
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Your account has been deactivated"
         )
 
     return user
 
+
+# =========================================
+# PLATFORM ADMIN
+# =========================================
+
 def get_current_admin(
     current_user: User = Depends(get_current_user)
 ):
+
     if current_user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin access required"
+            detail="Website Admin access required"
+        )
+
+    return current_user
+
+
+# =========================================
+# HOTEL ADMIN
+# =========================================
+
+def get_current_hotel_admin(
+    current_user: User = Depends(get_current_user)
+):
+
+    if current_user.role != "hotel_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hotel Admin access required"
+        )
+
+    if current_user.hotel_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No hotel is assigned to this account"
         )
 
     return current_user
