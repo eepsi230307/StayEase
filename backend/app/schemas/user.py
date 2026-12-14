@@ -1,8 +1,11 @@
-from pydantic import BaseModel, EmailStr, ConfigDict, Field
-
-
-from pydantic import BaseModel, Field, model_validator
-from pydantic import BaseModel, EmailStr, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    EmailStr,
+    ConfigDict,
+    Field,
+    model_validator,
+    field_validator,
+)
 
 class UserCreate(BaseModel):
     name: str

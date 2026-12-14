@@ -46,7 +46,7 @@ function Login() {
       } else if (role === "hotel_admin") {
         navigate("/hotel-admin", { replace: true });
       } else if (role === "user") {
-        navigate("/", { replace: true });
+        navigate("/customer-dashboard", { replace: true });
       } else {
         localStorage.removeItem("access_token");
         localStorage.removeItem("user_role");
