@@ -1,6 +1,5 @@
 
 from pathlib import Path
-from uuid import uuid4
 
 from fastapi import (
     APIRouter,
@@ -17,6 +16,11 @@ from app.models.hotel_image import HotelImage
 from app.models.user import User
 from app.schemas.hotel_image import HotelImageResponse
 from app.utils.token import get_current_hotel_admin
+from app.utils.cloudinary_storage import (
+    upload_image,
+    delete_image,
+    delete_stored_image,
+)
 
 
 router = APIRouter(
@@ -65,8 +69,11 @@ def validate_image(file: UploadFile):
     valid_signature = (
         (extension == ".jpg" and content.startswith(b"\xff\xd8\xff"))
         or (extension == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
-        or (extension == ".webp" and content.startswith(b"RIFF")
-            and content[8:12] == b"WEBP")
+        or (
+            extension == ".webp"
+            and content.startswith(b"RIFF")
+            and content[8:12] == b"WEBP"
+        )
     )
 
     if not valid_signature:
@@ -75,7 +82,7 @@ def validate_image(file: UploadFile):
             detail="The uploaded file is not a valid image."
         )
 
-    return content, extension
+    return content
 
 
 def check_hotel_ownership(
@@ -97,9 +104,13 @@ def check_hotel_ownership(
     return hotel
 
 
-# =========================================
-# UPLOAD MULTIPLE HOTEL IMAGES
-# =========================================
+def cleanup_cloudinary_assets(assets):
+    for asset in assets:
+        try:
+            delete_image(asset["public_id"])
+        except Exception:
+            pass
+
 
 @router.post(
     "/hotels/{hotel_id}",
@@ -125,30 +136,24 @@ def upload_hotel_images(
             detail="You can upload a maximum of 10 images at a time."
         )
 
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-    saved_paths = []
+    uploaded_assets = []
     new_images = []
 
     try:
         for uploaded_file in files:
-            content, extension = validate_image(uploaded_file)
+            content = validate_image(uploaded_file)
 
-            filename = f"{uuid4().hex}{extension}"
-            file_path = UPLOAD_DIR / filename
+            asset = upload_image(content, "hotels")
+            uploaded_assets.append(asset)
 
-            file_path.write_bytes(content)
-            saved_paths.append(file_path)
-
-            image = HotelImage(
-                image_url=f"/uploads/hotels/{filename}",
-                hotel_id=hotel_id,
-                is_primary=False
+            new_images.append(
+                HotelImage(
+                    image_url=asset["secure_url"],
+                    hotel_id=hotel_id,
+                    is_primary=False
+                )
             )
 
-            new_images.append(image)
-
-        # First uploaded photo becomes primary
         existing_primary = (
             db.query(HotelImage)
             .filter(
@@ -171,24 +176,18 @@ def upload_hotel_images(
 
     except HTTPException:
         db.rollback()
-        for path in saved_paths:
-            path.unlink(missing_ok=True)
+        cleanup_cloudinary_assets(uploaded_assets)
         raise
 
     except Exception:
         db.rollback()
-        for path in saved_paths:
-            path.unlink(missing_ok=True)
+        cleanup_cloudinary_assets(uploaded_assets)
 
         raise HTTPException(
             status_code=500,
             detail="Unable to upload hotel images."
         )
 
-
-# =========================================
-# VIEW HOTEL GALLERY - PUBLIC
-# =========================================
 
 @router.get(
     "/hotels/{hotel_id}",
@@ -215,10 +214,6 @@ def get_hotel_images(
         .all()
     )
 
-
-# =========================================
-# SET MAIN HOTEL IMAGE
-# =========================================
 
 @router.patch(
     "/{image_id}/primary",
@@ -256,10 +251,6 @@ def set_primary_hotel_image(
     return image
 
 
-# =========================================
-# REPLACE HOTEL IMAGE
-# =========================================
-
 @router.put(
     "/{image_id}",
     response_model=HotelImageResponse
@@ -282,41 +273,35 @@ def replace_hotel_image(
 
     check_hotel_ownership(db, image.hotel_id, current_admin)
 
-    content, extension = validate_image(file)
-
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-    filename = f"{uuid4().hex}{extension}"
-    new_path = UPLOAD_DIR / filename
-
-    new_path.write_bytes(content)
-
+    content = validate_image(file)
     old_url = image.image_url
+    asset = None
 
     try:
-        image.image_url = f"/uploads/hotels/{filename}"
+        asset = upload_image(content, "hotels")
+        image.image_url = asset["secure_url"]
 
         db.commit()
         db.refresh(image)
 
     except Exception:
         db.rollback()
-        new_path.unlink(missing_ok=True)
+
+        if asset:
+            cleanup_cloudinary_assets([asset])
 
         raise HTTPException(
             status_code=500,
             detail="Unable to replace hotel image."
         )
 
-    old_path = UPLOAD_DIR / Path(old_url).name
-    old_path.unlink(missing_ok=True)
+    try:
+        delete_stored_image(old_url, UPLOAD_DIR)
+    except Exception:
+        pass
 
     return image
 
-
-# =========================================
-# DELETE HOTEL IMAGE
-# =========================================
 
 @router.delete("/{image_id}")
 def delete_hotel_image(
@@ -336,7 +321,7 @@ def delete_hotel_image(
 
     check_hotel_ownership(db, image.hotel_id, current_admin)
 
-    old_path = UPLOAD_DIR / Path(image.image_url).name
+    old_url = image.image_url
     was_primary = image.is_primary
     hotel_id = image.hotel_id
 
@@ -356,7 +341,10 @@ def delete_hotel_image(
 
     db.commit()
 
-    old_path.unlink(missing_ok=True)
+    try:
+        delete_stored_image(old_url, UPLOAD_DIR)
+    except Exception:
+        pass
 
     return {
         "message": "Hotel image deleted successfully."

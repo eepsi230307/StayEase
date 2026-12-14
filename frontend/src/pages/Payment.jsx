@@ -162,7 +162,7 @@ function Payment() {
       // The backend must validate guest limits, availability,
       // extra-bed charges and the final price independently.
       const response = await axios.post(
-        "http://127.0.0.1:8000/bookings/",
+        (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000") + "/bookings/",
         payload,
         {
           headers: {

@@ -31,7 +31,7 @@ function Register() {
     setLoading(true);
 
     try {
-      await axios.post("http://127.0.0.1:8000/signup", {
+      await axios.post((import.meta.env.VITE_API_URL || "http://127.0.0.1:8000") + "/signup", {
         name: name.trim(),
         email: email.trim(),
         password,

@@ -1,6 +1,5 @@
 
 from pathlib import Path
-from uuid import uuid4
 
 from fastapi import (
     APIRouter,
@@ -17,6 +16,11 @@ from app.models.room_image import RoomImage
 from app.models.user import User
 from app.schemas.room_image import RoomImageResponse
 from app.utils.token import get_current_hotel_admin
+from app.utils.cloudinary_storage import (
+    upload_image,
+    delete_image,
+    delete_stored_image,
+)
 
 
 router = APIRouter(
@@ -78,7 +82,7 @@ def validate_image(file: UploadFile):
             detail="The uploaded file is not a valid image."
         )
 
-    return content, extension
+    return content
 
 
 def get_owned_room(
@@ -100,9 +104,13 @@ def get_owned_room(
     return room
 
 
-# =========================================
-# UPLOAD MULTIPLE ROOM IMAGES
-# =========================================
+def cleanup_cloudinary_assets(assets):
+    for asset in assets:
+        try:
+            delete_image(asset["public_id"])
+        except Exception:
+            pass
+
 
 @router.post(
     "/rooms/{room_id}",
@@ -128,24 +136,19 @@ def upload_room_images(
             detail="You can upload a maximum of 10 images at a time."
         )
 
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-    saved_paths = []
+    uploaded_assets = []
     new_images = []
 
     try:
         for uploaded_file in files:
-            content, extension = validate_image(uploaded_file)
+            content = validate_image(uploaded_file)
 
-            filename = f"{uuid4().hex}{extension}"
-            file_path = UPLOAD_DIR / filename
-
-            file_path.write_bytes(content)
-            saved_paths.append(file_path)
+            asset = upload_image(content, "rooms")
+            uploaded_assets.append(asset)
 
             new_images.append(
                 RoomImage(
-                    image_url=f"/uploads/rooms/{filename}",
+                    image_url=asset["secure_url"],
                     room_id=room_id
                 )
             )
@@ -160,27 +163,18 @@ def upload_room_images(
 
     except HTTPException:
         db.rollback()
-
-        for path in saved_paths:
-            path.unlink(missing_ok=True)
-
+        cleanup_cloudinary_assets(uploaded_assets)
         raise
 
     except Exception:
         db.rollback()
-
-        for path in saved_paths:
-            path.unlink(missing_ok=True)
+        cleanup_cloudinary_assets(uploaded_assets)
 
         raise HTTPException(
             status_code=500,
             detail="Unable to upload room images."
         )
 
-
-# =========================================
-# VIEW ROOM GALLERY - PUBLIC
-# =========================================
 
 @router.get(
     "/rooms/{room_id}",
@@ -208,10 +202,6 @@ def get_room_images(
     )
 
 
-# =========================================
-# REPLACE ROOM IMAGE
-# =========================================
-
 @router.put(
     "/{image_id}",
     response_model=RoomImageResponse
@@ -234,41 +224,35 @@ def replace_room_image(
 
     get_owned_room(db, image.room_id, current_admin)
 
-    content, extension = validate_image(file)
-
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-    filename = f"{uuid4().hex}{extension}"
-    new_path = UPLOAD_DIR / filename
-
-    new_path.write_bytes(content)
-
+    content = validate_image(file)
     old_url = image.image_url
+    asset = None
 
     try:
-        image.image_url = f"/uploads/rooms/{filename}"
+        asset = upload_image(content, "rooms")
+        image.image_url = asset["secure_url"]
 
         db.commit()
         db.refresh(image)
 
     except Exception:
         db.rollback()
-        new_path.unlink(missing_ok=True)
+
+        if asset:
+            cleanup_cloudinary_assets([asset])
 
         raise HTTPException(
             status_code=500,
             detail="Unable to replace room image."
         )
 
-    old_path = UPLOAD_DIR / Path(old_url).name
-    old_path.unlink(missing_ok=True)
+    try:
+        delete_stored_image(old_url, UPLOAD_DIR)
+    except Exception:
+        pass
 
     return image
 
-
-# =========================================
-# DELETE ROOM IMAGE
-# =========================================
 
 @router.delete("/{image_id}")
 def delete_room_image(
@@ -288,12 +272,15 @@ def delete_room_image(
 
     get_owned_room(db, image.room_id, current_admin)
 
-    old_path = UPLOAD_DIR / Path(image.image_url).name
+    old_url = image.image_url
 
     db.delete(image)
     db.commit()
 
-    old_path.unlink(missing_ok=True)
+    try:
+        delete_stored_image(old_url, UPLOAD_DIR)
+    except Exception:
+        pass
 
     return {
         "message": "Room image deleted successfully."

@@ -5,7 +5,7 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import "./Review.css";
 
-const API = "http://127.0.0.1:8000";
+const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000");
 
 function RatingPicker({ label, value, onChange }) {
   return <fieldset className="rating-picker"><legend>{label}</legend><div className="rating-stars" role="radiogroup" aria-label={label}>{[1,2,3,4,5].map((star) => <button type="button" key={star} className={star <= value ? "selected" : ""} aria-label={`${star} star${star > 1 ? "s" : ""}`} aria-pressed={value === star} onClick={() => onChange(star)}>★</button>)}</div><small>{value} out of 5</small></fieldset>;

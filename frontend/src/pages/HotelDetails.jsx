@@ -6,7 +6,10 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import "./HotelDetails.css";
 
-const API_BASE = "http://127.0.0.1:8000";
+const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+const imageUrl = (path) =>
+  path?.startsWith("http") ? path : `${API_BASE}${path || ""}`;
 
 const hotelPhotos = [
   "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85",
@@ -191,7 +194,7 @@ function HotelDetails() {
     hotelImages.find((image) => image.is_primary) || hotelImages[0];
 
   const hotelMainImage = primaryHotelImage
-    ? `${API_BASE}${primaryHotelImage.image_url}`
+    ? imageUrl(primaryHotelImage.image_url)
     : hotelPhotos[hotel?.id % hotelPhotos.length];
 
   return (
@@ -258,7 +261,7 @@ function HotelDetails() {
                   {hotelImages.map((image) => (
                     <img
                       key={image.id}
-                      src={`${API_BASE}${image.image_url}`}
+                      src={imageUrl(image.image_url)}
                       alt={`${hotel.name} gallery`}
                       loading="lazy"
                       onError={(event) => {
@@ -415,7 +418,7 @@ function HotelDetails() {
               const images = roomImages[room.id] || [];
 
               const roomMainImage = images[0]
-                ? `${API_BASE}${images[0].image_url}`
+                ? imageUrl(images[0].image_url)
                 : roomFallbackPhotos[room.id % roomFallbackPhotos.length];
 
               return (
@@ -451,7 +454,7 @@ function HotelDetails() {
                       {images.slice(1).map((image) => (
                         <img
                           key={image.id}
-                          src={`${API_BASE}${image.image_url}`}
+                          src={imageUrl(image.image_url)}
                           alt={`Room ${room.room_number}`}
                           loading="lazy"
                           onError={(event) => {
