@@ -18,3 +18,5 @@ backend/uploads/
 
 # Backup files
 *.zip
+
+backend/cloudinary_migration_report.json
