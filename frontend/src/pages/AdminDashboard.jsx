@@ -1,14 +1,16 @@
+
 import { useEffect, useState } from "react";
 import axios from "axios";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import "./AdminDashboard.css";
 
-const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000");
+const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 function AdminDashboard() {
   const [activeSection, setActiveSection] = useState("hotels");
   const [hotels, setHotels] = useState([]);
+  const [archivedHotels, setArchivedHotels] = useState([]);
   const [users, setUsers] = useState([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -53,14 +55,12 @@ function AdminDashboard() {
   };
 
   const showError = (err, fallback) => {
-    setError(
-      err.response?.data?.detail || fallback
-    );
+    setError(err.response?.data?.detail || fallback);
     setMessage("");
   };
 
   // ------------------------------
-  // FETCH HOTELS
+  // FETCH ACTIVE HOTELS
   // ------------------------------
 
   const fetchHotels = async () => {
@@ -69,6 +69,54 @@ function AdminDashboard() {
       setHotels(response.data);
     } catch (err) {
       showError(err, "Unable to load hotels.");
+    }
+  };
+
+  // ------------------------------
+  // FETCH ARCHIVED HOTELS
+  // ------------------------------
+
+  const fetchArchivedHotels = async () => {
+    try {
+      const response = await axios.get(
+        `${API}/hotels/admin/archived`,
+        { headers }
+      );
+
+      setArchivedHotels(response.data);
+    } catch (err) {
+      showError(err, "Unable to load archived hotels.");
+    }
+  };
+
+  // ------------------------------
+  // RESTORE ARCHIVED HOTEL
+  // ------------------------------
+
+  const restoreHotel = async (hotel) => {
+    const confirmed = window.confirm(
+      `Restore "${hotel.name}"?\n\nThis hotel will become visible to customers again.`
+    );
+
+    if (!confirmed) return;
+
+    setLoading(true);
+
+    try {
+      await axios.patch(
+        `${API}/hotels/admin/${hotel.id}/restore`,
+        null,
+        { headers }
+      );
+
+      showMessage(`${hotel.name} restored successfully.`);
+
+      await fetchHotels();
+      await fetchArchivedHotels();
+    } catch (err) {
+      showError(err, "Unable to restore hotel.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -95,6 +143,7 @@ function AdminDashboard() {
 
   useEffect(() => {
     fetchHotels();
+    fetchArchivedHotels();
     fetchUsers();
   }, []);
 
@@ -127,6 +176,7 @@ function AdminDashboard() {
 
       setHotelForm({ ...initialHotelForm });
       setEditingHotel(null);
+
       await fetchHotels();
     } catch (err) {
       showError(err, "Unable to save hotel.");
@@ -153,12 +203,18 @@ function AdminDashboard() {
     setHotelForm({ ...initialHotelForm });
   };
 
+  // ------------------------------
+  // ARCHIVE HOTEL
+  // ------------------------------
+
   const deleteHotel = async (hotel) => {
     const confirmed = window.confirm(
-      `Delete "${hotel.name}"?\n\nThis may fail if the hotel has rooms or bookings linked to it.`
+      `Archive "${hotel.name}"?\n\nThe hotel will be hidden from public listings. Its rooms, bookings, payments, reviews, and images will be preserved.\n\nYou can restore it later from Archived Hotels.`
     );
 
     if (!confirmed) return;
+
+    setLoading(true);
 
     try {
       await axios.delete(
@@ -166,13 +222,14 @@ function AdminDashboard() {
         { headers }
       );
 
-      showMessage("Hotel deleted successfully.");
+      showMessage("Hotel archived successfully.");
+
       await fetchHotels();
+      await fetchArchivedHotels();
     } catch (err) {
-      showError(
-        err,
-        "Unable to delete this hotel. Check whether it has related records."
-      );
+      showError(err, "Unable to archive this hotel.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -209,10 +266,7 @@ function AdminDashboard() {
       setHotelAdminForm({ ...initialHotelAdminForm });
       await fetchUsers();
     } catch (err) {
-      showError(
-        err,
-        "Unable to create Hotel Admin account."
-      );
+      showError(err, "Unable to create Hotel Admin account.");
     } finally {
       setLoading(false);
     }
@@ -225,9 +279,16 @@ function AdminDashboard() {
   const toggleUserStatus = async (user) => {
     if (user.role === "admin") {
       showError(
-        { response: { data: { detail: "Website Admin accounts cannot be changed here." } } },
+        {
+          response: {
+            data: {
+              detail: "Website Admin accounts cannot be changed here.",
+            },
+          },
+        },
         ""
       );
+
       return;
     }
 
@@ -251,7 +312,9 @@ function AdminDashboard() {
       );
 
       showMessage(
-        `${user.name}'s account ${nextStatus ? "activated" : "deactivated"} successfully.`
+        `${user.name}'s account ${
+          nextStatus ? "activated" : "deactivated"
+        } successfully.`
       );
 
       await fetchUsers();
@@ -267,9 +330,16 @@ function AdminDashboard() {
   const deleteUser = async (user) => {
     if (user.role === "admin") {
       showError(
-        { response: { data: { detail: "Website Admin accounts cannot be deleted here." } } },
+        {
+          response: {
+            data: {
+              detail: "Website Admin accounts cannot be deleted here.",
+            },
+          },
+        },
         ""
       );
+
       return;
     }
 
@@ -343,6 +413,7 @@ function AdminDashboard() {
             role="status"
           >
             <span>{error || message}</span>
+
             <button
               type="button"
               aria-label="Dismiss message"
@@ -355,6 +426,8 @@ function AdminDashboard() {
             </button>
           </div>
         )}
+
+        {/* ADMIN NAVIGATION */}
 
         <nav className="admin-tabs">
           <button
@@ -372,9 +445,22 @@ function AdminDashboard() {
             <span>♙</span> Users
             <span className="tab-count">{users.length}</span>
           </button>
+
+          <button
+            className={activeSection === "archived" ? "active" : ""}
+            onClick={() => setActiveSection("archived")}
+          >
+            <span>↺</span> Archived Hotels
+            <span className="tab-count">
+              {archivedHotels.length}
+            </span>
+          </button>
         </nav>
 
+        {/* ------------------------------ */}
         {/* HOTELS SECTION */}
+        {/* ------------------------------ */}
+
         {activeSection === "hotels" && (
           <section className="admin-section">
             <div className="admin-form-card">
@@ -393,6 +479,7 @@ function AdminDashboard() {
 
               <form onSubmit={handleHotelSubmit}>
                 <label htmlFor="hotel-name">Hotel name</label>
+
                 <input
                   id="hotel-name"
                   type="text"
@@ -408,6 +495,7 @@ function AdminDashboard() {
                 />
 
                 <label htmlFor="hotel-location">Location</label>
+
                 <input
                   id="hotel-location"
                   type="text"
@@ -425,6 +513,7 @@ function AdminDashboard() {
                 <label htmlFor="hotel-description">
                   Description
                 </label>
+
                 <textarea
                   id="hotel-description"
                   placeholder="A short description of the property"
@@ -440,6 +529,7 @@ function AdminDashboard() {
                 <label htmlFor="hotel-booking-type">
                   Booking options
                 </label>
+
                 <select
                   id="hotel-booking-type"
                   value={hotelForm.booking_type}
@@ -454,9 +544,11 @@ function AdminDashboard() {
                   <option value="overnight">
                     Overnight only
                   </option>
+
                   <option value="hourly">
                     Hourly only
                   </option>
+
                   <option value="both">
                     Hourly and overnight
                   </option>
@@ -488,6 +580,7 @@ function AdminDashboard() {
                   <div className="card-kicker">
                     PUBLIC DIRECTORY
                   </div>
+
                   <h2>Hotel Listings</h2>
                 </div>
 
@@ -510,6 +603,7 @@ function AdminDashboard() {
                     <div className="item-content">
                       <div className="item-title-row">
                         <h3>{hotel.name}</h3>
+
                         <span className="status-badge status-public">
                           Public listing
                         </span>
@@ -528,6 +622,7 @@ function AdminDashboard() {
                         <span>
                           {getBookingTypeLabel(hotel.booking_type)}
                         </span>
+
                         <span>Hotel ID: {hotel.id}</span>
                       </div>
                     </div>
@@ -542,8 +637,9 @@ function AdminDashboard() {
                       <button
                         className="delete-btn"
                         onClick={() => deleteHotel(hotel)}
+                        disabled={loading}
                       >
-                        Delete
+                        Archive
                       </button>
                     </div>
                   </article>
@@ -553,7 +649,89 @@ function AdminDashboard() {
           </section>
         )}
 
+        {/* ------------------------------ */}
+        {/* ARCHIVED HOTELS SECTION */}
+        {/* ------------------------------ */}
+
+        {activeSection === "archived" && (
+          <section className="admin-section">
+            <div className="admin-list">
+              <div className="list-heading">
+                <div>
+                  <div className="card-kicker">
+                    HOTEL RESTORATION
+                  </div>
+
+                  <h2>Archived Hotels</h2>
+                </div>
+
+                <span className="section-count">
+                  {archivedHotels.length} archived
+                </span>
+              </div>
+
+              {archivedHotels.length === 0 ? (
+                <div className="empty-state">
+                  <span className="empty-icon">↺</span>
+
+                  <h3>No archived hotels</h3>
+
+                  <p>
+                    Archived hotels will appear here.
+                  </p>
+                </div>
+              ) : (
+                archivedHotels.map((hotel) => (
+                  <article className="admin-item" key={hotel.id}>
+                    <div className="hotel-avatar">H</div>
+
+                    <div className="item-content">
+                      <div className="item-title-row">
+                        <h3>{hotel.name}</h3>
+
+                        <span className="status-badge status-inactive">
+                          Archived
+                        </span>
+                      </div>
+
+                      <p>
+                        <strong>Location:</strong>{" "}
+                        {hotel.location}
+                      </p>
+
+                      {hotel.description && (
+                        <p>{hotel.description}</p>
+                      )}
+
+                      <div className="item-meta">
+                        <span>
+                          {getBookingTypeLabel(hotel.booking_type)}
+                        </span>
+
+                        <span>Hotel ID: {hotel.id}</span>
+                      </div>
+                    </div>
+
+                    <div className="admin-actions">
+                      <button
+                        className="activate-btn"
+                        onClick={() => restoreHotel(hotel)}
+                        disabled={loading}
+                      >
+                        {loading ? "Please wait..." : "Restore"}
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* ------------------------------ */}
         {/* USERS SECTION */}
+        {/* ------------------------------ */}
+
         {activeSection === "users" && (
           <section className="users-layout">
             <div className="admin-form-card hotel-admin-card">
@@ -569,7 +747,10 @@ function AdminDashboard() {
               </p>
 
               <form onSubmit={handleHotelAdminSubmit}>
-                <label htmlFor="hotel-admin-name">Full name</label>
+                <label htmlFor="hotel-admin-name">
+                  Full name
+                </label>
+
                 <input
                   id="hotel-admin-name"
                   type="text"
@@ -584,7 +765,10 @@ function AdminDashboard() {
                   required
                 />
 
-                <label htmlFor="hotel-admin-email">Email address</label>
+                <label htmlFor="hotel-admin-email">
+                  Email address
+                </label>
+
                 <input
                   id="hotel-admin-email"
                   type="email"
@@ -602,6 +786,7 @@ function AdminDashboard() {
                 <label htmlFor="hotel-admin-password">
                   Temporary password
                 </label>
+
                 <input
                   id="hotel-admin-password"
                   type="password"
@@ -620,6 +805,7 @@ function AdminDashboard() {
                 <label htmlFor="hotel-admin-hotel">
                   Assign hotel
                 </label>
+
                 <select
                   id="hotel-admin-hotel"
                   value={hotelAdminForm.hotel_id}
@@ -632,6 +818,7 @@ function AdminDashboard() {
                   required
                 >
                   <option value="">Select a hotel</option>
+
                   {hotels.map((hotel) => (
                     <option key={hotel.id} value={hotel.id}>
                       {hotel.name} — {hotel.location}
@@ -662,6 +849,7 @@ function AdminDashboard() {
                   <div className="card-kicker">
                     ACCOUNT DIRECTORY
                   </div>
+
                   <h2>Registered Users</h2>
                 </div>
 
@@ -673,17 +861,21 @@ function AdminDashboard() {
               <div className="user-summary">
                 <div>
                   <span className="summary-dot active-dot" />
+
                   <strong>
                     {users.filter((user) => user.is_active).length}
                   </strong>
+
                   <span>Active</span>
                 </div>
 
                 <div>
                   <span className="summary-dot inactive-dot" />
+
                   <strong>
                     {users.filter((user) => !user.is_active).length}
                   </strong>
+
                   <span>Inactive</span>
                 </div>
               </div>
@@ -691,8 +883,12 @@ function AdminDashboard() {
               {users.length === 0 ? (
                 <div className="empty-state">
                   <span className="empty-icon">♙</span>
+
                   <h3>No user accounts found</h3>
-                  <p>Registered accounts will appear here.</p>
+
+                  <p>
+                    Registered accounts will appear here.
+                  </p>
                 </div>
               ) : (
                 users.map((user) => {
@@ -704,7 +900,10 @@ function AdminDashboard() {
                   );
 
                   return (
-                    <article className="admin-item user-item" key={user.id}>
+                    <article
+                      className="admin-item user-item"
+                      key={user.id}
+                    >
                       <div
                         className={`user-avatar ${
                           isWebsiteAdmin
@@ -790,6 +989,7 @@ function AdminDashboard() {
 
               <div className="privacy-note">
                 <span>✦</span>
+
                 <p>
                   Account management only. Room inventories,
                   reservations, and guest booking details are
