@@ -28,6 +28,12 @@ function Navbar() {
         <Link to="/">Home</Link>
         <Link to="/hotels">Hotels</Link>
 
+        {isLoggedIn && userRole === "user" && (
+          <Link to="/customer-dashboard">
+            Dashboard
+          </Link>
+        )}
+
         {isLoggedIn && (
           <>
             <Link to="/profile">My Profile</Link>
@@ -38,6 +44,10 @@ function Navbar() {
 
         {userRole === "admin" && (
           <Link to="/admin">Admin Dashboard</Link>
+        )}
+
+        {userRole === "hotel_admin" && (
+          <Link to="/hotel-admin">Hotel Dashboard</Link>
         )}
 
         {!isLoggedIn ? (
