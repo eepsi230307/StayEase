@@ -202,7 +202,10 @@ def get_hotel_reviews(
 ):
     hotel = (
         db.query(Hotel)
-        .filter(Hotel.id == hotel_id)
+        .filter(
+            Hotel.id == hotel_id,
+            Hotel.is_active.is_(True),
+        )
         .first()
     )
 
@@ -246,7 +249,10 @@ def get_hotel_rating(
 ):
     hotel = (
         db.query(Hotel)
-        .filter(Hotel.id == hotel_id)
+        .filter(
+            Hotel.id == hotel_id,
+            Hotel.is_active.is_(True),
+        )
         .first()
     )
 

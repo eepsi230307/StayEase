@@ -9,7 +9,7 @@ from fastapi import (
     UploadFile,
 )
 from sqlalchemy.orm import Session
-
+from app.models.hotel import Hotel
 from app.database import get_db
 from app.models.room import Room
 from app.models.room_image import RoomImage
@@ -176,6 +176,7 @@ def upload_room_images(
         )
 
 
+
 @router.get(
     "/rooms/{room_id}",
     response_model=list[RoomImageResponse]
@@ -184,8 +185,9 @@ def get_room_images(
     room_id: int,
     db: Session = Depends(get_db)
 ):
-    room = db.query(Room).filter(
-        Room.id == room_id
+    room = db.query(Room).join(Hotel).filter(
+        Room.id == room_id,
+        Hotel.is_active.is_(True)
     ).first()
 
     if room is None:

@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Integer, String, Text, Float
+
+from sqlalchemy import Column, Integer, String, Text, Float, Boolean
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -22,6 +23,14 @@ class Hotel(Base):
         String(20),
         nullable=False,
         default="overnight"
+    )
+
+    # True = Active hotel; False = Archived hotel
+    is_active = Column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true"
     )
 
     rooms = relationship(

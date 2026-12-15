@@ -1,7 +1,9 @@
+
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, and_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -31,7 +33,15 @@ router = APIRouter(
 
 
 # =========================================
-# CREATE HOTEL
+# REQUEST SCHEMA: HOTEL EXTRA-BED PRICE
+# =========================================
+
+class HotelExtraBedPriceUpdate(BaseModel):
+    extra_bed_price: float = Field(gt=0)
+
+
+# =========================================
+# CREATE HOTEL - PLATFORM ADMIN
 # =========================================
 
 @router.post("/", response_model=HotelResponse)
@@ -46,6 +56,7 @@ def create_hotel(
         description=hotel.description,
         extra_bed_price=hotel.extra_bed_price,
         booking_type=hotel.booking_type,
+        is_active=True,
     )
 
     db.add(new_hotel)
@@ -56,7 +67,7 @@ def create_hotel(
 
 
 # =========================================
-# GET / SEARCH HOTELS
+# GET / SEARCH ACTIVE HOTELS - PUBLIC
 # =========================================
 
 @router.get("/", response_model=list[HotelResponse])
@@ -72,9 +83,10 @@ def get_hotels(
     limit: int = 10,
     db: Session = Depends(get_db)
 ):
-    query = db.query(Hotel)
+    query = db.query(Hotel).filter(
+        Hotel.is_active.is_(True)
+    )
 
-    # Validate price range
     if (
         min_price is not None
         and max_price is not None
@@ -85,7 +97,6 @@ def get_hotels(
             detail="Minimum price cannot be greater than maximum price"
         )
 
-    # Validate booking type filter
     if booking_type is not None and booking_type not in [
         "overnight",
         "hourly",
@@ -96,25 +107,26 @@ def get_hotels(
             detail="booking_type must be overnight, hourly, or both"
         )
 
-    # Hotel location filter
     if location is not None:
         query = query.filter(
             Hotel.location.ilike(f"%{location}%")
         )
 
-    # Hotel name filter
     if name is not None:
         query = query.filter(
             Hotel.name.ilike(f"%{name}%")
         )
 
-    # Booking type filter
     if booking_type is not None:
-        query = query.filter(
-            Hotel.booking_type == booking_type
-        )
+        if booking_type == "both":
+            query = query.filter(
+                Hotel.booking_type == "both"
+            )
+        else:
+            query = query.filter(
+                Hotel.booking_type.in_([booking_type, "both"])
+            )
 
-    # Determine whether a room join is needed
     needs_room = (
         min_price is not None
         or max_price is not None
@@ -125,25 +137,21 @@ def get_hotels(
     if needs_room:
         query = query.join(Room)
 
-    # Minimum room price
     if min_price is not None:
         query = query.filter(
             Room.price >= min_price
         )
 
-    # Maximum room price
     if max_price is not None:
         query = query.filter(
             Room.price <= max_price
         )
 
-    # Room type filter
     if room_type is not None:
         query = query.filter(
             Room.room_type.ilike(f"%{room_type}%")
         )
 
-    # Sort by lowest room price
     if sort == "low":
         query = (
             query
@@ -151,7 +159,6 @@ def get_hotels(
             .order_by(func.min(Room.price).asc())
         )
 
-    # Sort by highest room price
     elif sort == "high":
         query = (
             query
@@ -159,7 +166,6 @@ def get_hotels(
             .order_by(func.max(Room.price).desc())
         )
 
-    # Sort by average review rating
     elif sort == "rating":
         query = (
             query
@@ -175,7 +181,6 @@ def get_hotels(
     else:
         query = query.distinct()
 
-    # Pagination validation
     if page < 1:
         raise HTTPException(
             status_code=400,
@@ -196,7 +201,140 @@ def get_hotels(
 
 
 # =========================================
-# GET A SINGLE HOTEL
+# ADMIN: VIEW ARCHIVED HOTELS
+# =========================================
+
+@router.get(
+    "/admin/archived",
+    response_model=list[HotelResponse]
+)
+def get_archived_hotels(
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin)
+):
+    return db.query(Hotel).filter(
+        Hotel.is_active.is_(False)
+    ).all()
+
+
+# =========================================
+# ADMIN: RESTORE ARCHIVED HOTEL
+# =========================================
+
+@router.patch(
+    "/admin/{hotel_id}/restore",
+    response_model=HotelResponse
+)
+def restore_hotel(
+    hotel_id: int,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin)
+):
+    hotel = db.query(Hotel).filter(
+        Hotel.id == hotel_id
+    ).first()
+
+    if hotel is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Hotel not found"
+        )
+
+    if hotel.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="Hotel is already active"
+        )
+
+    hotel.is_active = True
+
+    db.commit()
+    db.refresh(hotel)
+
+    return hotel
+
+
+# =========================================
+# HOTEL ADMIN: VIEW ASSIGNED HOTEL
+# =========================================
+
+@router.get(
+    "/hotel-admin/my-hotel",
+    response_model=HotelResponse
+)
+def get_my_hotel(
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_hotel_admin)
+):
+    hotel = db.query(Hotel).filter(
+        Hotel.id == current_admin.hotel_id,
+        Hotel.is_active.is_(True)
+    ).first()
+
+    if hotel is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Assigned hotel not found"
+        )
+
+    return hotel
+
+
+# =========================================
+# HOTEL ADMIN: UPDATE OWN HOTEL EXTRA-BED PRICE
+# =========================================
+
+@router.patch("/hotel-admin/my-hotel/extra-bed-price")
+def update_my_hotel_extra_bed_price(
+    price_data: HotelExtraBedPriceUpdate,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_hotel_admin)
+):
+    hotel = db.query(Hotel).filter(
+        Hotel.id == current_admin.hotel_id,
+        Hotel.is_active.is_(True)
+    ).first()
+
+    if hotel is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Assigned hotel not found or is archived."
+        )
+
+    hotel.extra_bed_price = price_data.extra_bed_price
+
+    db.commit()
+    db.refresh(hotel)
+
+    return {
+        "message": "Extra-bed price updated successfully.",
+        "hotel_id": hotel.id,
+        "extra_bed_price": hotel.extra_bed_price
+    }
+
+
+# =========================================
+# HOTEL ADMIN: VIEW OWN HOTEL ROOMS
+# =========================================
+
+@router.get(
+    "/hotel-admin/my-hotel/rooms",
+    response_model=list[RoomResponse]
+)
+def get_my_hotel_rooms(
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_hotel_admin)
+):
+    rooms = db.query(Room).join(Hotel).filter(
+        Room.hotel_id == current_admin.hotel_id,
+        Hotel.is_active.is_(True)
+    ).all()
+
+    return rooms
+
+
+# =========================================
+# GET A SINGLE ACTIVE HOTEL - PUBLIC
 # =========================================
 
 @router.get("/{hotel_id}", response_model=HotelResponse)
@@ -205,7 +343,8 @@ def get_hotel(
     db: Session = Depends(get_db)
 ):
     hotel = db.query(Hotel).filter(
-        Hotel.id == hotel_id
+        Hotel.id == hotel_id,
+        Hotel.is_active.is_(True)
     ).first()
 
     if hotel is None:
@@ -218,7 +357,7 @@ def get_hotel(
 
 
 # =========================================
-# GET ALL ROOMS OF A HOTEL
+# GET ALL ROOMS OF AN ACTIVE HOTEL - PUBLIC
 # =========================================
 
 @router.get(
@@ -230,7 +369,8 @@ def get_rooms_of_hotel(
     db: Session = Depends(get_db)
 ):
     hotel = db.query(Hotel).filter(
-        Hotel.id == hotel_id
+        Hotel.id == hotel_id,
+        Hotel.is_active.is_(True)
     ).first()
 
     if hotel is None:
@@ -243,7 +383,7 @@ def get_rooms_of_hotel(
 
 
 # =========================================
-# GET AVAILABLE ROOMS FOR OVERNIGHT BOOKINGS
+# GET AVAILABLE ROOMS - OVERNIGHT BOOKINGS
 # =========================================
 
 @router.get(
@@ -263,7 +403,8 @@ def get_available_rooms(
         )
 
     hotel = db.query(Hotel).filter(
-        Hotel.id == hotel_id
+        Hotel.id == hotel_id,
+        Hotel.is_active.is_(True)
     ).first()
 
     if hotel is None:
@@ -272,7 +413,6 @@ def get_available_rooms(
             detail="Hotel not found"
         )
 
-    # This endpoint is for overnight bookings.
     if hotel.booking_type == "hourly":
         raise HTTPException(
             status_code=400,
@@ -280,7 +420,8 @@ def get_available_rooms(
         )
 
     rooms = db.query(Room).filter(
-        Room.hotel_id == hotel_id
+        Room.hotel_id == hotel_id,
+        Room.is_available.is_(True)
     ).all()
 
     booked_rooms = db.query(
@@ -289,7 +430,13 @@ def get_available_rooms(
         Room.hotel_id == hotel_id,
         Booking.check_in < check_out,
         Booking.check_out > check_in,
-        Booking.status == "confirmed"
+        or_(
+            Booking.status == "confirmed",
+            and_(
+                Booking.status == "pending",
+                Booking.expires_at > func.now()
+            )
+        )
     ).all()
 
     booked_room_ids = {
@@ -306,7 +453,7 @@ def get_available_rooms(
 
 
 # =========================================
-# UPDATE HOTEL
+# UPDATE HOTEL - PLATFORM ADMIN
 # =========================================
 
 @router.patch("/{hotel_id}", response_model=HotelResponse)
@@ -335,9 +482,6 @@ def update_hotel(
     if hotel_data.description is not None:
         hotel.description = hotel_data.description
 
-    if hotel_data.extra_bed_price is not None:
-        hotel.extra_bed_price = hotel_data.extra_bed_price
-
     if hotel_data.booking_type is not None:
         hotel.booking_type = hotel_data.booking_type
 
@@ -348,11 +492,12 @@ def update_hotel(
 
 
 # =========================================
-# DELETE HOTEL
+# ARCHIVE HOTEL - PLATFORM ADMIN
+# Existing DELETE URL retained for frontend
 # =========================================
 
 @router.delete("/{hotel_id}")
-def delete_hotel(
+def archive_hotel(
     hotel_id: int,
     db: Session = Depends(get_db),
     current_admin: User = Depends(get_current_admin)
@@ -367,48 +512,16 @@ def delete_hotel(
             detail="Hotel not found"
         )
 
-    db.delete(hotel)
+    if not hotel.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="Hotel is already archived"
+        )
+
+    hotel.is_active = False
+
     db.commit()
 
     return {
-        "message": "Hotel deleted successfully"
+        "message": "Hotel archived successfully"
     }
-# =========================================
-# HOTEL ADMIN: VIEW ASSIGNED HOTEL
-# =========================================
-
-@router.get("/hotel-admin/my-hotel", response_model=HotelResponse)
-def get_my_hotel(
-    db: Session = Depends(get_db),
-    current_admin: User = Depends(get_current_hotel_admin)
-):
-    hotel = db.query(Hotel).filter(
-        Hotel.id == current_admin.hotel_id
-    ).first()
-
-    if hotel is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Assigned hotel not found"
-        )
-
-    return hotel
-
-
-# =========================================
-# HOTEL ADMIN: VIEW OWN HOTEL ROOMS
-# =========================================
-
-@router.get(
-    "/hotel-admin/my-hotel/rooms",
-    response_model=list[RoomResponse]
-)
-def get_my_hotel_rooms(
-    db: Session = Depends(get_db),
-    current_admin: User = Depends(get_current_hotel_admin)
-):
-    rooms = db.query(Room).filter(
-        Room.hotel_id == current_admin.hotel_id
-    ).all()
-
-    return rooms

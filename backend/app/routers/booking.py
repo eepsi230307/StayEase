@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -14,8 +14,12 @@ from app.schemas.booking import (
     BookingCreate,
     BookingResponse,
     AdminBookingResponse,
+    normalize_datetime,
 )
-from app.utils.token import get_current_user
+from app.utils.token import (
+    get_current_user,
+    get_current_hotel_admin,
+)
 
 
 router = APIRouter(
@@ -30,7 +34,7 @@ def get_customer(current_user=Depends(get_current_user)):
     if current_user.role != "user":
         raise HTTPException(
             status_code=403,
-            detail="Only customers can access this feature"
+            detail="Only customers can access this feature",
         )
     return current_user
 
@@ -38,19 +42,10 @@ def get_customer(current_user=Depends(get_current_user)):
 # ---------------- HOTEL ADMIN ACCESS ----------------
 
 def get_booking_admin(
-    current_user: User = Depends(get_current_user)
+    current_admin: User = Depends(get_current_hotel_admin),
 ):
-    # Platform admin is intentionally not allowed here.
-    if (
-        current_user.role == "hotel_admin"
-        and current_user.hotel_id is not None
-    ):
-        return current_user
-
-    raise HTTPException(
-        status_code=403,
-        detail="Hotel Admin access required."
-    )
+    # Platform Admin is intentionally not allowed here.
+    return current_admin
 
 
 # ---------------- REFUND HELPER ----------------
@@ -60,7 +55,7 @@ def refund_booking_payment(db: Session, booking_id: int):
         db.query(Payment)
         .filter(
             Payment.booking_id == booking_id,
-            Payment.status == "successful"
+            Payment.status == "successful",
         )
         .all()
     )
@@ -77,7 +72,6 @@ def create_booking(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_customer),
 ):
-
     # Lock the room row to prevent simultaneous booking requests.
     room = (
         db.query(Room)
@@ -92,12 +86,26 @@ def create_booking(
             detail="Room not found",
         )
 
+    # Do not allow bookings for unavailable rooms.
+    if not room.is_available:
+        raise HTTPException(
+            status_code=400,
+            detail="This room is currently unavailable.",
+        )
+
     hotel = room.hotel
 
     if hotel is None:
         raise HTTPException(
             status_code=400,
             detail="This room is not associated with a hotel.",
+        )
+
+    # Do not allow bookings at archived hotels.
+    if not hotel.is_active:
+        raise HTTPException(
+            status_code=404,
+            detail="This hotel is currently unavailable.",
         )
 
     # Check supported booking type.
@@ -133,11 +141,11 @@ def create_booking(
             Booking.check_out > booking.check_in,
             or_(
                 Booking.status == "confirmed",
-                (
-                    (Booking.status == "pending")
-                    & (Booking.expires_at > now)
-                )
-            )
+                and_(
+                    Booking.status == "pending",
+                    Booking.expires_at > now,
+                ),
+            ),
         )
         .first()
     )
@@ -206,7 +214,7 @@ def create_booking(
 
         extra_beds = max(
             0,
-            booking.guest_count - room.capacity
+            booking.guest_count - room.capacity,
         )
 
         if extra_beds and not room.hourly_extra_beds_available:
@@ -262,7 +270,7 @@ def create_booking(
 
         extra_beds = max(
             0,
-            booking.guest_count - room.capacity
+            booking.guest_count - room.capacity,
         )
 
         if extra_beds and not room.overnight_extra_beds_available:
@@ -313,7 +321,7 @@ def create_booking(
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail="Unable to create booking."
+            detail="Unable to create booking.",
         )
 
     return new_booking
@@ -333,33 +341,65 @@ def check_room_availability(
     if booking_type not in ("hourly", "overnight"):
         raise HTTPException(
             status_code=400,
-            detail="Invalid booking type."
+            detail="Invalid booking type.",
         )
 
-    room = db.query(Room).filter(Room.id == room_id).first()
+    # Keep query datetimes consistent with the database model.
+    check_in = normalize_datetime(check_in)
+    check_out = normalize_datetime(check_out)
+
+    room = (
+        db.query(Room)
+        .filter(Room.id == room_id)
+        .first()
+    )
 
     if room is None:
         raise HTTPException(
             status_code=404,
-            detail="Room not found."
+            detail="Room not found.",
         )
 
     if room.hotel is None:
         raise HTTPException(
             status_code=400,
-            detail="Room is not associated with a hotel."
+            detail="Room is not associated with a hotel.",
         )
+
+    if not room.hotel.is_active:
+        raise HTTPException(
+            status_code=404,
+            detail="This hotel is currently unavailable.",
+        )
+
+    if not room.is_available:
+        return {
+            "available": False,
+            "message": "This room is currently unavailable.",
+        }
 
     if room.hotel.booking_type not in (booking_type, "both"):
         raise HTTPException(
             status_code=400,
-            detail=f"This hotel does not support {booking_type} bookings."
+            detail=f"This hotel does not support {booking_type} bookings.",
+        )
+
+    if check_in <= datetime.now():
+        raise HTTPException(
+            status_code=400,
+            detail="Check-in must be in the future.",
         )
 
     if check_out <= check_in:
         raise HTTPException(
             status_code=400,
-            detail="Check-out must be after check-in."
+            detail="Check-out must be after check-in.",
+        )
+
+    if booking_type == "overnight" and check_in.date() >= check_out.date():
+        raise HTTPException(
+            status_code=400,
+            detail="Overnight check-out must be on a later date.",
         )
 
     now = datetime.now(timezone.utc)
@@ -372,11 +412,11 @@ def check_room_availability(
             Booking.check_out > check_in,
             or_(
                 Booking.status == "confirmed",
-                (
-                    (Booking.status == "pending")
-                    & (Booking.expires_at > now)
-                )
-            )
+                and_(
+                    Booking.status == "pending",
+                    Booking.expires_at > now,
+                ),
+            ),
         )
         .first()
     )
@@ -384,12 +424,15 @@ def check_room_availability(
     if existing_booking:
         return {
             "available": False,
-            "message": "This room is already reserved for the selected dates. Please choose another date or time."
+            "message": (
+                "This room is already reserved for the selected dates. "
+                "Please choose another date or time."
+            ),
         }
 
     return {
         "available": True,
-        "message": "Great! This room is available for your selected dates."
+        "message": "Great! This room is available for your selected dates.",
     }
 
 
@@ -444,7 +487,7 @@ def admin_cancel_booking(
         .join(Room)
         .filter(
             Booking.id == booking_id,
-            Room.hotel_id == current_admin.hotel_id
+            Room.hotel_id == current_admin.hotel_id,
         )
         .with_for_update()
         .first()
@@ -453,13 +496,13 @@ def admin_cancel_booking(
     if booking is None:
         raise HTTPException(
             status_code=404,
-            detail="Booking not found."
+            detail="Booking not found.",
         )
 
     if booking.status not in ("pending", "confirmed"):
         raise HTTPException(
             status_code=400,
-            detail="Only pending or confirmed bookings can be cancelled."
+            detail="Only pending or confirmed bookings can be cancelled.",
         )
 
     booking.status = "cancelled"
@@ -487,7 +530,7 @@ def get_booking(
         db.query(Booking)
         .filter(
             Booking.id == booking_id,
-            Booking.user_id == current_user.id
+            Booking.user_id == current_user.id,
         )
         .first()
     )
@@ -495,7 +538,7 @@ def get_booking(
     if booking is None:
         raise HTTPException(
             status_code=404,
-            detail="Booking not found."
+            detail="Booking not found.",
         )
 
     return booking
@@ -516,7 +559,7 @@ def cancel_booking(
         db.query(Booking)
         .filter(
             Booking.id == booking_id,
-            Booking.user_id == current_user.id
+            Booking.user_id == current_user.id,
         )
         .with_for_update()
         .first()
@@ -525,13 +568,13 @@ def cancel_booking(
     if booking is None:
         raise HTTPException(
             status_code=404,
-            detail="Booking not found."
+            detail="Booking not found.",
         )
 
     if booking.status not in ("pending", "confirmed"):
         raise HTTPException(
             status_code=400,
-            detail="Only pending or confirmed bookings can be cancelled."
+            detail="Only pending or confirmed bookings can be cancelled.",
         )
 
     booking.status = "cancelled"

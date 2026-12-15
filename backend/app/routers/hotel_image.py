@@ -189,6 +189,7 @@ def upload_hotel_images(
         )
 
 
+
 @router.get(
     "/hotels/{hotel_id}",
     response_model=list[HotelImageResponse]
@@ -198,7 +199,8 @@ def get_hotel_images(
     db: Session = Depends(get_db)
 ):
     hotel = db.query(Hotel).filter(
-        Hotel.id == hotel_id
+        Hotel.id == hotel_id,
+        Hotel.is_active.is_(True)
     ).first()
 
     if hotel is None:
@@ -210,7 +212,10 @@ def get_hotel_images(
     return (
         db.query(HotelImage)
         .filter(HotelImage.hotel_id == hotel_id)
-        .order_by(HotelImage.is_primary.desc(), HotelImage.id.asc())
+        .order_by(
+            HotelImage.is_primary.desc(),
+            HotelImage.id.asc()
+        )
         .all()
     )
 

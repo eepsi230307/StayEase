@@ -1,3 +1,4 @@
+
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +28,7 @@ class HotelResponse(BaseModel):
 
     extra_bed_price: float
     booking_type: BookingType
+    is_active: bool
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -35,10 +37,4 @@ class HotelUpdate(BaseModel):
     name: str | None = None
     location: str | None = None
     description: str | None = None
-
-    extra_bed_price: float | None = Field(
-        default=None,
-        ge=0
-    )
-
     booking_type: BookingType | None = None

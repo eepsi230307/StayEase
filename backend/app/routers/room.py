@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.room import Room
 from app.models.hotel import Hotel
+from app.models.booking import Booking
 from app.models.user import User
 from app.utils.token import (
     get_current_hotel_admin,
@@ -40,7 +41,8 @@ def create_room(
     db: Session = Depends(get_db)
 ):
     hotel = db.query(Hotel).filter(
-        Hotel.id == room.hotel_id
+        Hotel.id == room.hotel_id,
+        Hotel.is_active.is_(True)
     ).first()
 
     if hotel is None:
@@ -89,8 +91,9 @@ def get_room(
     room_id: int,
     db: Session = Depends(get_db)
 ):
-    room = db.query(Room).filter(
-        Room.id == room_id
+    room = db.query(Room).join(Hotel).filter(
+        Room.id == room_id,
+        Hotel.is_active.is_(True)
     ).first()
 
     if room is None:
@@ -200,6 +203,20 @@ def delete_room(
         raise HTTPException(
             status_code=404,
             detail="Room not found in your hotel."
+        )
+
+    # Check whether this room has any booking history.
+    existing_booking = db.query(Booking).filter(
+        Booking.room_id == room_id
+    ).first()
+
+    if existing_booking:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This room cannot be permanently deleted because "
+                "it has booking history. You can mark it as unavailable instead."
+            )
         )
 
     db.delete(room)
